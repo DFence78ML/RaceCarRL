@@ -18,6 +18,9 @@ class PPOTrainer:
         returns = returns[:num_transitions].to(self.device)
         norm_adv = (advantages - torch.mean(advantages)) / (torch.std(advantages, unbiased=False) + 10**-8)
 
+        acc_kl = 0
+        clip_frac = 0 
+
         assert num_transitions > 0
         assert num_minibatches > 0
         assert num_epochs > 0
@@ -42,6 +45,17 @@ class PPOTrainer:
 
                 ratio = torch.exp(new_log_probs - old_log_probs_batch)
 
+                kl = torch.mean((ratio-1)-torch.log(ratio.clamp(min=1e-8)))
+
+                acc_kl += kl.item()
+
+                clip_fraction = torch.mean(
+                    ((ratio < 1 - self.clip_coef) |
+                    (ratio > 1 + self.clip_coef)).float()
+                )
+
+                clip_frac += clip_fraction.item()
+
                 policy_loss_1 = ratio * advantages_batch
 
                 policy_loss_2 = torch.clamp(ratio, 1 - self.clip_coef, 1 + self.clip_coef) * advantages_batch
@@ -62,5 +76,6 @@ class PPOTrainer:
                 loss.backward()
                 torch.nn.utils.clip_grad_norm_(self.model.parameters(), max_norm=0.5)
                 self.optimizer.step()
-
-
+        mean_kl = acc_kl / (num_epochs * num_minibatches)
+        mean_clip_fraction = clip_frac / (num_epochs * num_minibatches)
+        return mean_kl, mean_clip_fraction

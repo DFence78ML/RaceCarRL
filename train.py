@@ -20,7 +20,7 @@ EPOCHS = 50
 RESUME_BOOL = False
 
 checkpoint = Path(
-    "checkpoints/latest_race.pt"
+    "checkpoints/latest_bc.pt"
 )
 
 dataset = DemonstrationDataset(data)

@@ -10,10 +10,14 @@ from checkpoints.checkpoint import save_checkpoint, load_checkpoint
 import os
 import itertools
 
-LR = 3e-4
+LR = 3e-5
 BUFFER_SIZE = 512
-CHECKPOINT_PATH = "checkpoints/latest_car.pt"
-RESUME = False
+BC = True
+if BC:
+    CHECKPOINT_PATH = "checkpoints/latest_bc.pt"
+else:
+    CHECKPOINT_PATH = "checkpoints/latest_ppo.pt"
+RESUME = True
 SAVE_INTERVAL = 10
 UPDATES = 1000
 
@@ -72,7 +76,7 @@ if RESUME and os.path.exists(CHECKPOINT_PATH):
 for update in range(start_update, UPDATES):
     collector.collect()
     advantages, returns = buffer.calculate_gae()
-    ppo.update(buffer, advantages, returns)
+    mean_k1, clip_frac = ppo.update(buffer, advantages, returns)
     print(f"Update: {update+1}/{UPDATES}")
     for keys, values in enumerate(collector.episode_metrics):
         print(f"{values}: {collector.episode_metrics[values]}")
@@ -94,6 +98,8 @@ for update in range(start_update, UPDATES):
         print(f"Completed episodes: {collector.total_episodes}")
         print(f"Mean reward: {mean_reward}")
         print(f"Mean length: {mean_length}")
+        print(f"Approx KL: {mean_k1:.4f}")
+        print(f"Clip Frac: {clip_frac:.4f}")
     else:
         print("No episodes completed")
     writer.add_scalar("charts/total_episodes", collector.total_episodes, update + 1)
@@ -102,7 +108,7 @@ for update in range(start_update, UPDATES):
 
     if (update + 1) % SAVE_INTERVAL == 0 or update+1 == UPDATES:
         save_checkpoint(
-            CHECKPOINT_PATH,
+            "checkpoints/latest_ppo.pt",
             model,
             optimizer,
             update + 1,

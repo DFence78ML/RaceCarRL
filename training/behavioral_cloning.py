@@ -115,7 +115,7 @@ class BehavioralCloningTrainer:
             assert checkpoint_path.exists()
             torch.save(
                 checkpoint,
-                "checkpoints/latest_car.pt"
+                "checkpoints/latest_bc.pt"
             )
     def load_checkpoint(self, path):
 
