@@ -8,6 +8,7 @@ class PPOTrainer:
         self.clip_coef = clip_coef
         self.value_coef = value_coef
         self.entropy_coef = entropy_coef
+        self.target_KL = 0.02 
 
     def update(self, buffer, advantages, returns, num_epochs=4, num_minibatches = 4,):
         num_transitions = buffer.position
@@ -18,8 +19,10 @@ class PPOTrainer:
         returns = returns[:num_transitions].to(self.device)
         norm_adv = (advantages - torch.mean(advantages)) / (torch.std(advantages, unbiased=False) + 10**-8)
 
-        acc_kl = 0
+        acc_kl = []
         clip_frac = 0 
+        mini_processed = 0
+        high_kl = False
 
         assert num_transitions > 0
         assert num_minibatches > 0
@@ -47,7 +50,12 @@ class PPOTrainer:
 
                 kl = torch.mean((ratio-1)-torch.log(ratio.clamp(min=1e-8)))
 
-                acc_kl += kl.item()
+                acc_kl.append(kl.item())
+
+                if kl >= 1.5 * self.target_KL:
+                    print("High KL (early stopping this rollout update)")
+                    high_kl = True
+                    break
 
                 clip_fraction = torch.mean(
                     ((ratio < 1 - self.clip_coef) |
@@ -76,6 +84,16 @@ class PPOTrainer:
                 loss.backward()
                 torch.nn.utils.clip_grad_norm_(self.model.parameters(), max_norm=0.5)
                 self.optimizer.step()
-        mean_kl = acc_kl / (num_epochs * num_minibatches)
-        mean_clip_fraction = clip_frac / (num_epochs * num_minibatches)
+                mini_processed += 1
+            if high_kl:
+                break
+        mean_kl = sum(acc_kl) / len(acc_kl)
+        print(f"Max KL: {max(acc_kl):.4f}")
+        if mini_processed > 0:
+            mean_clip_fraction = clip_frac / (mini_processed)
+        else:
+            mean_clip_fraction = float("nan")
         return mean_kl, mean_clip_fraction
+
+
+    

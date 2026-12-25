@@ -12,11 +12,7 @@ import itertools
 
 LR = 3e-5
 BUFFER_SIZE = 512
-BC = True
-if BC:
-    CHECKPOINT_PATH = "checkpoints/latest_bc.pt"
-else:
-    CHECKPOINT_PATH = "checkpoints/latest_ppo.pt"
+CONT = "BC"
 RESUME = True
 SAVE_INTERVAL = 10
 UPDATES = 1000
@@ -60,19 +56,29 @@ writer = SummaryWriter("logs/training_logs")
 start_update = 0
 last_logged_episode = 0
 
-if RESUME and os.path.exists(CHECKPOINT_PATH):
-    checkpoint = load_checkpoint(
-        CHECKPOINT_PATH,
-        model,
-        optimizer
-    )
-
-    start_update = checkpoint["update"]
-    collector.total_episodes = checkpoint["total_episodes"]
-    collector.completed_episodes = checkpoint["completed_episodes"]
-
-    last_logged_episode = len(collector.completed_episodes)
-
+if RESUME:
+    if CONT == "BC":
+        CHECKPOINT_PATH = "checkpoints/latest_bc.pt"
+        assert os.path.exists(CHECKPOINT_PATH)
+        checkpoint = torch.load(
+                CHECKPOINT_PATH,
+                map_location=device,
+                weights_only=False
+            )
+        model.load_state_dict(checkpoint["model_state_dict"])
+        start_update = 0
+    elif CONT == "PPO":
+        CHECKPOINT_PATH = "checkpoints/latest_ppo.pt"
+        checkpoint = load_checkpoint(
+            CHECKPOINT_PATH,
+            model,
+            optimizer
+        )
+        start_update = checkpoint["update"]
+        collector.total_episodes = checkpoint["total_episodes"]
+        collector.completed_episodes = checkpoint["completed_episodes"]
+        last_logged_episode = len(collector.completed_episodes)
+print(optimizer.param_groups[0]["lr"])
 for update in range(start_update, UPDATES):
     collector.collect()
     advantages, returns = buffer.calculate_gae()
