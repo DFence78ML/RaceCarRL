@@ -2,11 +2,11 @@ import gymnasium as gym
 
 class RacingEnv:
 
-    def __init__(self):
-        env = gym.make("CarRacing-v3", render_mode="human")
+    def __init__(self, render_mode = "human"):
+        env = gym.make("CarRacing-v3", render_mode=render_mode)
         self.env = env
 
-    def reset(self):
+    def reset(self, seed = 42):
         observation, info = self.env.reset()
         return observation, info
 

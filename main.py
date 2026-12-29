@@ -10,7 +10,7 @@ from checkpoints.checkpoint import save_checkpoint, load_checkpoint
 import os
 import itertools
 
-LR = 3e-5
+LR = 1e-5
 BUFFER_SIZE = 512
 CONT = "BC"
 RESUME = True
@@ -79,6 +79,7 @@ if RESUME:
         collector.completed_episodes = checkpoint["completed_episodes"]
         last_logged_episode = len(collector.completed_episodes)
 print(optimizer.param_groups[0]["lr"])
+best_reward = -float("inf")
 for update in range(start_update, UPDATES):
     collector.collect()
     advantages, returns = buffer.calculate_gae()
@@ -106,6 +107,20 @@ for update in range(start_update, UPDATES):
         print(f"Mean length: {mean_length}")
         print(f"Approx KL: {mean_k1:.4f}")
         print(f"Clip Frac: {clip_frac:.4f}")
+        print(f"Last episodes reward: {rewards[-1]:.4f}")
+        print(f"Total reward over 10 episodes: {sum(rewards):.4f}")
+        print(f"Episode length: {length[-1]:.4f}")
+
+        if rewards[-1] > best_reward:
+            save_checkpoint(
+                "checkpoints/best_ppo.pt",
+                model,
+                optimizer,
+                update + 1,
+                collector.total_episodes,
+                collector.completed_episodes
+            )
+            best_reward = rewards[-1]
     else:
         print("No episodes completed")
     writer.add_scalar("charts/total_episodes", collector.total_episodes, update + 1)
