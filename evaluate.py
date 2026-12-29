@@ -52,7 +52,6 @@ for i in range(num_episodes):
                     obs, info = env.reset()
                 else:
                     obs = next_obs
-
-    print(f"Reward: {episode_reward}")
+    print(f"Reward: {completed_episodes[-1][0]}")
 
 env.close()

@@ -7,7 +7,7 @@ class RacingEnv:
         self.env = env
 
     def reset(self, seed = 42):
-        observation, info = self.env.reset()
+        observation, info = self.env.reset(seed = seed)
         return observation, info
 
     def step(self, action):

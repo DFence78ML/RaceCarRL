@@ -9,6 +9,7 @@ from torch.utils.tensorboard import SummaryWriter
 from checkpoints.checkpoint import save_checkpoint, load_checkpoint
 import os
 import itertools
+import random
 
 LR = 1e-5
 BUFFER_SIZE = 512
@@ -16,6 +17,8 @@ CONT = "BC"
 RESUME = True
 SAVE_INTERVAL = 10
 UPDATES = 1000
+
+seeds = [44,45,46,47,48]
 
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
@@ -43,7 +46,33 @@ env.close()
 
 ####Training###
 
-
+def eval_pol(model, seeds):
+    model_mode = model.training
+    model.eval()
+    env = RacingEnv(render_mode=None)
+    rewards_over_seeds = []
+    for seed in seeds:
+            episode_reward = 0
+            truncated = False
+            terminated = False
+            obs, info = env.reset(seed=seed)
+            while not (truncated or terminated):
+                    with torch.inference_mode():
+                        obs = preprocess_observation(obs).to(device)
+                        action = model.get_deterministic_action(obs)
+                        env_action = action.squeeze(0).detach().cpu().numpy()
+                        next_obs, reward, terminated, truncated, info = env.step(env_action)
+                        episode_reward += reward
+                        if terminated or truncated: 
+                            break                           
+                        else:
+                            obs = next_obs
+            rewards_over_seeds.append(episode_reward)
+    try:
+        model.train(model_mode)
+    finally:
+        env.close()
+    return statistics.mean(rewards_over_seeds)
 env = RacingEnv()
 model = ActorCritic().to(device)
 
@@ -67,6 +96,7 @@ if RESUME:
             )
         model.load_state_dict(checkpoint["model_state_dict"])
         start_update = 0
+        best_reward = -float("inf")
     elif CONT == "PPO":
         CHECKPOINT_PATH = "checkpoints/latest_ppo.pt"
         checkpoint = load_checkpoint(
@@ -78,8 +108,8 @@ if RESUME:
         collector.total_episodes = checkpoint["total_episodes"]
         collector.completed_episodes = checkpoint["completed_episodes"]
         last_logged_episode = len(collector.completed_episodes)
+        best_reward = checkpoint["best_reward"]
 print(optimizer.param_groups[0]["lr"])
-best_reward = -float("inf")
 for update in range(start_update, UPDATES):
     collector.collect()
     advantages, returns = buffer.calculate_gae()
@@ -110,17 +140,6 @@ for update in range(start_update, UPDATES):
         print(f"Last episodes reward: {rewards[-1]:.4f}")
         print(f"Total reward over 10 episodes: {sum(rewards):.4f}")
         print(f"Episode length: {length[-1]:.4f}")
-
-        if rewards[-1] > best_reward:
-            save_checkpoint(
-                "checkpoints/best_ppo.pt",
-                model,
-                optimizer,
-                update + 1,
-                collector.total_episodes,
-                collector.completed_episodes
-            )
-            best_reward = rewards[-1]
     else:
         print("No episodes completed")
     writer.add_scalar("charts/total_episodes", collector.total_episodes, update + 1)
@@ -134,8 +153,21 @@ for update in range(start_update, UPDATES):
             optimizer,
             update + 1,
             collector.total_episodes,
-            collector.completed_episodes
+            collector.completed_episodes,
+            best_reward
         )
+        mean_reward_eval = eval_pol(model, seeds)
+        if mean_reward_eval > best_reward:
+                    save_checkpoint(
+                        "checkpoints/best_ppo.pt",
+                        model,
+                        optimizer,
+                        update + 1,
+                        collector.total_episodes,
+                        collector.completed_episodes,
+                        best_reward
+                    )
+                    best_reward = mean_reward_eval
 
 writer.close()
 env.close()
