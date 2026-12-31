@@ -12,7 +12,9 @@ def save_checkpoint(
     update,
     total_episodes,
     completed_episodes,
-    best_reward
+    best_reward,
+    config
+
 ):
     checkpoint = {
         "model_state_dict": model.state_dict(),
@@ -26,8 +28,9 @@ def save_checkpoint(
         "cpu_rng_state": torch.get_rng_state(),
         "numpy_rng_state": np.random.get_state(),
         "python_rng_state": random.getstate(),
-        "best_reward": best_reward
-    }
+        "best_reward": best_reward,
+        "config":config 
+        }
 
     if torch.cuda.is_available():
         checkpoint["cuda_rng_state"] = torch.cuda.get_rng_state_all()

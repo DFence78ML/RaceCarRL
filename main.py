@@ -17,6 +17,7 @@ CONT = "BC"
 RESUME = True
 SAVE_INTERVAL = 10
 UPDATES = 1000
+EXACT_RESUME = True
 
 seeds = [44,45,46,47,48]
 
@@ -47,30 +48,31 @@ env.close()
 ####Training###
 
 def eval_pol(model, seeds):
+    assert seeds != None
     model_mode = model.training
-    model.eval()
     env = RacingEnv(render_mode=None)
-    rewards_over_seeds = []
-    for seed in seeds:
-            episode_reward = 0
-            truncated = False
-            terminated = False
-            obs, info = env.reset(seed=seed)
-            while not (truncated or terminated):
-                    with torch.inference_mode():
-                        obs = preprocess_observation(obs).to(device)
-                        action = model.get_deterministic_action(obs)
-                        env_action = action.squeeze(0).detach().cpu().numpy()
-                        next_obs, reward, terminated, truncated, info = env.step(env_action)
-                        episode_reward += reward
-                        if terminated or truncated: 
-                            break                           
-                        else:
-                            obs = next_obs
-            rewards_over_seeds.append(episode_reward)
     try:
-        model.train(model_mode)
+        model.eval()
+        rewards_over_seeds = []
+        for seed in seeds:
+                episode_reward = 0
+                truncated = False
+                terminated = False
+                obs, info = env.reset(seed=seed)
+                while not (truncated or terminated):
+                        with torch.inference_mode():
+                            obs = preprocess_observation(obs).to(device)
+                            action = model.get_deterministic_action(obs)
+                            env_action = action.squeeze(0).detach().cpu().numpy()
+                            next_obs, reward, terminated, truncated, info = env.step(env_action)
+                            episode_reward += reward
+                            if terminated or truncated: 
+                                break                           
+                            else:
+                                obs = next_obs
+                rewards_over_seeds.append(episode_reward)
     finally:
+        model.train(model_mode)
         env.close()
     return statistics.mean(rewards_over_seeds)
 env = RacingEnv()
@@ -84,6 +86,28 @@ writer = SummaryWriter("logs/training_logs")
 
 start_update = 0
 last_logged_episode = 0
+config = {
+            # Training
+            "lr": LR,
+            "buffer_size": BUFFER_SIZE,
+
+            # PPO
+            "gamma": ppo.gamma,
+            "gae_lambda": ppo.gae_lambda,
+            "clip_coef": ppo.clip_coef,
+            "entropy_coef": ppo.entropy_coef,
+            "value_coef": ppo.value_coef,
+            "max_grad_norm": ppo.max_grad_norm,
+            "num_epochs": ppo.num_epochs,
+            "num_minibatches": ppo.num_minibatches,
+            "target_kl": ppo.target_kl,
+
+            # Evaluation
+            "eval_seeds": seeds,
+
+            # Experiment
+            "environment": "CarRacing-v3",
+}
 
 if RESUME:
     if CONT == "BC":
@@ -108,7 +132,17 @@ if RESUME:
         collector.total_episodes = checkpoint["total_episodes"]
         collector.completed_episodes = checkpoint["completed_episodes"]
         last_logged_episode = len(collector.completed_episodes)
-        best_reward = checkpoint["best_reward"]
+        best_reward = checkpoint.get(
+             "best_reward", -float("inf")
+        )
+        checkpoint_config = checkpoint["config"]                 
+        for key in checkpoint_config:
+            print(f"{key}: saved={checkpoint_config[key]}, current={config[key]}")
+        if EXACT_RESUME:
+             assert config == checkpoint_config
+else:
+    start_update = 0
+    best_reward = -float("inf")
 print(optimizer.param_groups[0]["lr"])
 for update in range(start_update, UPDATES):
     collector.collect()
@@ -131,6 +165,7 @@ for update in range(start_update, UPDATES):
     
         writer.add_scalar("charts/mean_episode_reward", mean_reward, update + 1)
         writer.add_scalar("charts/mean_episode_length", mean_length, update + 1)
+        
 
         print(f"Completed episodes: {collector.total_episodes}")
         print(f"Mean reward: {mean_reward}")
@@ -147,17 +182,10 @@ for update in range(start_update, UPDATES):
     collector.episode_metrics.clear()
 
     if (update + 1) % SAVE_INTERVAL == 0 or update+1 == UPDATES:
-        save_checkpoint(
-            "checkpoints/latest_ppo.pt",
-            model,
-            optimizer,
-            update + 1,
-            collector.total_episodes,
-            collector.completed_episodes,
-            best_reward
-        )
         mean_reward_eval = eval_pol(model, seeds)
+        writer.add_scalar("charts/eval_mean_reward", mean_reward_eval, update + 1)
         if mean_reward_eval > best_reward:
+                    best_reward = mean_reward_eval
                     save_checkpoint(
                         "checkpoints/best_ppo.pt",
                         model,
@@ -165,9 +193,19 @@ for update in range(start_update, UPDATES):
                         update + 1,
                         collector.total_episodes,
                         collector.completed_episodes,
-                        best_reward
+                        best_reward,
+                        config
                     )
-                    best_reward = mean_reward_eval
+        save_checkpoint(
+            "checkpoints/latest_ppo.pt",
+            model,
+            optimizer,
+            update + 1,
+            collector.total_episodes,
+            collector.completed_episodes,
+            best_reward,
+            config
+        )
 
 writer.close()
 env.close()
